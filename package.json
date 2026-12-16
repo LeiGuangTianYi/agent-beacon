@@ -1,0 +1,17 @@
+{
+  "name": "agent-beacon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent status monitor and phone notifier (direct LAN, optional WxPusher mirror)",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test:monitors": "node test/monitors-test.mjs",
+    "test:plugin": "node test/plugin-test.mjs",
+    "test:cloud": "node test/cloud-push-test.mjs",
+    "test:smoke": "node test/smoke.mjs"
+  }
+}

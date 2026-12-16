@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Beacon · 本机控制台</title>
+<style>
+  :root {
+    --bg: #0c111d;
+    --bg-soft: #121a2b;
+    --card: #151f33;
+    --card-2: #1a2740;
+    --line: rgba(148, 163, 184, .16);
+    --text: #e7eefb;
+    --muted: #93a4c3;
+    --dim: #64748b;
+    --accent: #67e8f9;
+    --accent-2: #60a5fa;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #fb7185;
+    --violet: #c084fc;
+    --shadow: 0 18px 50px rgba(0, 0, 0, .28);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--text);
+    font-family: var(--sans);
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(56, 189, 248, .16), transparent 60%),
+      radial-gradient(800px 500px at 95% 0%, rgba(129, 140, 248, .14), transparent 58%),
+      var(--bg);
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 46px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 13px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+    background: linear-gradient(145deg, rgba(103, 232, 249, .22), rgba(96, 165, 250, .18));
+    border: 1px solid rgba(103, 232, 249, .28); color: var(--accent); font-size: 22px;
+    box-shadow: inset 0 0 20px rgba(103, 232, 249, .08);
+  }
+  h1 { margin: 0; font-size: 21px; letter-spacing: -.01em; }
+  .sub { margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+  .conn {
+    display: inline-flex; align-items: center; gap: 7px; color: var(--muted);
+    font-size: 12px; padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(18, 26, 43, .66);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(100,116,139,.13); }
+  .conn.online .dot { background: var(--green); box-shadow: 0 0 0 3px rgba(52,211,153,.13), 0 0 14px rgba(52,211,153,.5); }
+  .conn.offline .dot { background: var(--amber); }
+
+  .grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; margin-bottom: 18px; }
+  .card {
+    background: linear-gradient(180deg, rgba(26, 39, 64, .82), rgba(21, 31, 51, .92));
+    border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+  }
+  .pair { padding: 20px 22px; }
+  .eyebrow { color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; margin-bottom: 8px; }
+  .pair h2 { margin: 0 0 7px; font-size: 19px; }
+  .pair p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  .code-row { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 17px 0 12px; }
+  .code { display: flex; gap: 7px; }
+  .code span {
+    width: 43px; height: 55px; display: grid; place-items: center; border-radius: 11px;
+    background: #0b1322; border: 1px solid rgba(103, 232, 249, .25);
+    color: #d9fbff; font-family: var(--mono); font-size: 31px; font-weight: 700;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 6px 18px rgba(0,0,0,.18);
+  }
+  .expiry { color: var(--muted); font-size: 12px; }
+  .expiry strong { color: var(--amber); font-family: var(--mono); font-weight: 600; }
+  .actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 14px; }
+  button {
+    appearance: none; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+    background: rgba(255,255,255,.04); color: var(--text); padding: 9px 13px;
+    font: inherit; font-size: 12.5px; transition: .16s ease;
+  }
+  button:hover { background: rgba(255,255,255,.08); border-color: rgba(148,163,184,.35); transform: translateY(-1px); }
+  button.primary { border-color: rgba(103,232,249,.3); background: rgba(103,232,249,.11); color: #b8f7ff; }
+  button.warn { border-color: rgba(251,191,36,.28); background: rgba(251,191,36,.08); color: #fde68a; }
+  button:active { transform: translateY(0); }
+  .network { padding: 20px 22px; display: flex; flex-direction: column; }
+  .network h2 { margin: 0 0 8px; font-size: 17px; }
+  .network p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  .addresses { display: flex; flex-direction: column; gap: 7px; margin: 15px 0; }
+  .addr {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 10px; background: rgba(8, 14, 26, .55);
+    border: 1px solid rgba(148,163,184,.1); font-family: var(--mono); font-size: 12.5px; color: #cfe4ff;
+  }
+  .addr small { color: var(--dim); font-family: var(--sans); }
+  .network .hint { margin-top: auto; color: var(--dim); font-size: 11.5px; line-height: 1.6; }
+  .pulse { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-right: 6px; box-shadow: 0 0 8px rgba(52,211,153,.7); }
+
+  .section-head { display: flex; align-items: end; justify-content: space-between; gap: 14px; margin: 24px 2px 11px; }
+  .section-head h2 { margin: 0; font-size: 16px; }
+  .section-head .count { color: var(--dim); font-size: 12px; margin-left: 7px; }
+  .agent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 13px; }
+  .agent {
+    position: relative; padding: 16px 16px 14px; border-radius: 15px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(26,39,64,.78), rgba(21,31,51,.86));
+    border: 1px solid var(--line);
+  }
+  .agent::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--dim); opacity: .85; }
+  .agent.working::before { background: var(--accent-2); }
+  .agent.waiting::before { background: var(--amber); }
+  .agent.done::before { background: var(--green); }
+  .agent.error::before { background: var(--red); }
+  .agent.idle::before, .agent.offline::before { background: var(--dim); }
+  .agent.waiting { border-color: rgba(251,191,36,.25); box-shadow: 0 0 0 1px rgba(251,191,36,.04), 0 12px 32px rgba(0,0,0,.17); }
+  .agent-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .agent-name { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { flex: none; display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 4px 8px; font-size: 10.5px; font-weight: 700; border: 1px solid transparent; }
+  .badge .bdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.working { color: #93c5fd; background: rgba(96,165,250,.1); border-color: rgba(96,165,250,.2); }
+  .badge.waiting { color: #fde68a; background: rgba(251,191,36,.1); border-color: rgba(251,191,36,.22); }
+  .badge.done { color: #6ee7b7; background: rgba(52,211,153,.1); border-color: rgba(52,211,153,.2); }
+  .badge.error { color: #fda4af; background: rgba(251,113,133,.1); border-color: rgba(251,113,133,.2); }
+  .badge.idle, .badge.offline { color: #aebbd0; background: rgba(148,163,184,.09); border-color: rgba(148,163,184,.16); }
+  .agent-detail { min-height: 39px; margin: 10px 0 10px; color: #b7c5dd; font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+  .agent-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--dim); font-size: 11px; }
+  .source-tag { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+  .empty {
+    grid-column: 1 / -1; padding: 28px 20px; text-align: center; color: var(--muted);
+    border: 1px dashed rgba(148,163,184,.22); border-radius: 15px; background: rgba(18,26,43,.42);
+    font-size: 13px; line-height: 1.7;
+  }
+  .notif-list { display: flex; flex-direction: column; gap: 8px; margin-top: 13px; }
+  .notif {
+    display: grid; grid-template-columns: 12px 1fr auto; gap: 11px; align-items: start;
+    padding: 13px 14px; border-radius: 13px; border: 1px solid var(--line);
+    background: rgba(18,26,43,.56);
+  }
+  .notif-dot { width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; background: var(--muted); }
+  .notif.waiting .notif-dot { background: var(--amber); box-shadow: 0 0 10px rgba(251,191,36,.45); }
+  .notif.done .notif-dot { background: var(--green); }
+  .notif.error .notif-dot { background: var(--red); }
+  .notif-title { font-size: 13px; font-weight: 650; }
+  .notif-body { margin-top: 5px; color: var(--muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+  .notif-agent { margin-top: 7px; color: var(--dim); font-size: 11px; }
+  .notif-time { color: var(--dim); font-size: 11px; font-family: var(--mono); white-space: nowrap; }
+  footer { margin-top: 28px; color: var(--dim); font-size: 11.5px; line-height: 1.7; text-align: center; }
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; max-width: min(360px, calc(100vw - 36px));
+    padding: 11px 14px; border-radius: 11px; background: #1a2740; border: 1px solid rgba(148,163,184,.25);
+    color: var(--text); font-size: 12.5px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px);
+    pointer-events: none; transition: .2s ease; z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  @media (max-width: 800px) {
+    .grid { grid-template-columns: 1fr; }
+    .wrap { padding: 20px 14px 36px; }
+    header { align-items: flex-start; }
+    .code span { width: 38px; height: 49px; font-size: 27px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">◉</div>
+      <div>
+        <h1>Agent Beacon</h1>
+        <div class="sub" id="serverSub">局域网直连 · 无中转 · 本机控制台</div>
+      </div>
+    </div>
+    <div class="conn offline" id="conn"><span class="dot"></span><span id="connText">正在连接</span></div>
+  </header>
+
+  <div class="grid">
+    <section class="card pair">
+      <div class="eyebrow">Pair your phone</div>
+      <h2>把手机连上这台电脑</h2>
+      <p>手机和电脑在同一个网段时，可在 Agent Beacon App 里点「发现电脑」；若手机和电脑之间隔着路由器或不同网段，请直接填入右侧地址，再输入下面的 6 位配对码。</p>
+      <div class="code-row">
+        <div class="code" id="pairCode"><span>·</span><span>·</span><span>·</span><span>·</span><span>·</span><span>·</span></div>
+        <div class="expiry" id="pairExpiry">配对码加载中…</div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="refreshPair">刷新配对码</button>
+        <button class="warn" id="testWaiting">发送“需要确认”测试</button>
+        <button id="testDone">发送“已完成”测试</button>
+      </div>
+    </section>
+
+    <section class="card network">
+      <div class="eyebrow">Local address</div>
+      <h2>手机访问地址</h2>
+      <p>以下地址只在你家局域网内可用。手机和电脑在同一网段时可在 App 里点「发现电脑」自动填入；跨网段时请复制地址到 App 的“电脑地址”栏。</p>
+      <div class="addresses" id="addresses"><div class="addr">等待服务器信息…</div></div>
+      <div class="hint"><span class="pulse"></span>提醒内容只在本机与手机之间直接传输，不经过任何云服务或中转服务器。</div>
+    </section>
+  </div>
+
+  <div class="section-head">
+    <h2>智能体状态 <span class="count" id="agentCount"></span></h2>
+  </div>
+  <div class="agent-grid" id="agents">
+    <div class="empty">还没有收到智能体事件。安装 DSH 插件或启动监控后，这里会实时显示状态。</div>
+  </div>
+
+  <div class="section-head">
+    <h2>最近提醒 <span class="count" id="notifCount"></span></h2>
+  </div>
+  <div class="notif-list" id="notifications">
+    <div class="empty">提醒会显示在这里，同时实时发送到已配对的手机。</div>
+  </div>
+
+  <footer>
+    Agent Beacon <span id="version">v0.1.0</span> · 仅局域网传输 · 控制台仅本机可访问<br>
+    手机通知由 Android 应用发出；应用需保持“监控服务”运行。
+  </footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const STATUS = {
+    working: ['工作中', 'working'],
+    waiting: ['需要你确认', 'waiting'],
+    done: ['已完成', 'done'],
+    error: ['出错', 'error'],
+    idle: ['空闲', 'idle'],
+    offline: ['离线', 'offline'],
+  };
+  const state = {
+    server: null,
+    pairing: { code: '', expiresAt: 0 },
+    agents: [],
+    notifications: [],
+  };
+  let toastTimer = 0;
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+  }
+  function clock(ts) {
+    if (!ts) return '--:--';
+    const d = new Date(ts);
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  }
+  function ago(ts) {
+    if (!ts) return '刚刚';
+    const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (sec < 10) return '刚刚';
+    if (sec < 60) return `${sec} 秒前`;
+    if (sec < 3600) return `${Math.floor(sec / 60)} 分钟前`;
+    return `${Math.floor(sec / 3600)} 小时前`;
+  }
+  function toast(message) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+  function setConnected(ok) {
+    const el = $('conn');
+    el.classList.toggle('online', ok);
+    el.classList.toggle('offline', !ok);
+    $('connText').textContent = ok ? '局域网服务在线' : '连接已断开，正在重连';
+  }
+  function renderPairing() {
+    const code = state.pairing?.code || '';
+    $('pairCode').innerHTML = Array.from({ length: 6 }, (_, i) => `<span>${esc(code[i] || '·')}</span>`).join('');
+    const expiry = $('pairExpiry');
+    if (!state.pairing?.expiresAt) {
+      expiry.textContent = '等待配对码…';
+      return;
+    }
+    const left = Math.max(0, Math.ceil((state.pairing.expiresAt - Date.now()) / 1000));
+    if (left <= 0) expiry.innerHTML = '已过期，<strong>点上方刷新</strong>';
+    else expiry.innerHTML = `有效期还剩 <strong>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</strong>`;
+  }
+  function renderAddresses() {
+    const el = $('addresses');
+    const addresses = state.server?.addresses || [];
+    const port = state.server?.port || 8787;
+    if (!addresses.length) {
+      el.innerHTML = '<div class="addr">未发现局域网地址<br><small>请检查网络连接</small></div>';
+      return;
+    }
+    el.innerHTML = addresses.map((ip, index) =>
+      `<div class="addr"><span>http://${esc(ip)}:${port}</span><small>${index === 0 ? '优先尝试' : '备用地址'}</small></div>`
+    ).join('');
+  }
+  function renderAgents() {
+    const el = $('agents');
+    const agents = state.agents || [];
+    $('agentCount').textContent = agents.length ? `${agents.length} 个` : '';
+    if (!agents.length) {
+      el.innerHTML = '<div class="empty">还没有收到智能体事件。安装 DSH 插件或启动监控后，这里会实时显示状态。</div>';
+      return;
+    }
+    el.innerHTML = agents.map((agent) => {
+      const [label, cls] = STATUS[agent.status] || [agent.status || '未知', 'idle'];
+      return `<article class="agent ${cls}">
+        <div class="agent-top">
+          <div class="agent-name" title="${esc(agent.name)}">${esc(agent.name || '未命名智能体')}</div>
+          <span class="badge ${cls}"><span class="bdot"></span>${esc(label)}</span>
+        </div>
+        <div class="agent-detail">${esc(agent.detail || '暂无详情')}</div>
+        <div class="agent-meta"><span>${esc(ago(agent.updatedAt))}</span><span class="source-tag">${esc(agent.source || '')}</span></div>
+      </article>`;
+    }).join('');
+  }
+  function renderNotifications() {
+    const el = $('notifications');
+    const items = state.notifications || [];
+    $('notifCount').textContent = items.length ? `${items.length} 条` : '';
+    if (!items.length) {
+      el.innerHTML = '<div class="empty">提醒会显示在这里，同时实时发送到已配对的手机。</div>';
+      return;
+    }
+    el.innerHTML = items.slice(0, 40).map((n) => `<div class="notif ${esc(n.level || 'info')}">
+      <span class="notif-dot"></span>
+      <div>
+        <div class="notif-title">${esc(n.title || '提醒')}</div>
+        ${n.body ? `<div class="notif-body">${esc(n.body)}</div>` : ''}
+        <div class="notif-agent">${esc(n.agentName || '')}</div>
+      </div>
+      <div class="notif-time">${esc(clock(n.ts))}</div>
+    </div>`).join('');
+  }
+  function applySnapshot(snapshot) {
+    state.server = snapshot.server || state.server;
+    if (snapshot.pairing) state.pairing = snapshot.pairing;
+    if (Array.isArray(snapshot.agents)) state.agents = snapshot.agents;
+    if (Array.isArray(snapshot.notifications)) state.notifications = snapshot.notifications;
+    if (state.server) {
+      $('serverSub').textContent = `局域网直连 · ${state.server.name || '本机'} · 无中转`;
+      $('version').textContent = `v${state.server.version || '0.1.0'}`;
+    }
+    renderPairing();
+    renderAddresses();
+    renderAgents();
+    renderNotifications();
+  }
+  async function loadSnapshot() {
+    try {
+      const response = await fetch('/api/snapshot', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      applySnapshot(await response.json());
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+  function connectEvents() {
+    const source = new EventSource('/api/events');
+    source.addEventListener('snapshot', (event) => {
+      applySnapshot(JSON.parse(event.data));
+      setConnected(true);
+    });
+    source.addEventListener('agent', (event) => {
+      const { agent } = JSON.parse(event.data);
+      if (!agent) return;
+      const index = state.agents.findIndex((item) => item.id === agent.id);
+      if (index >= 0) state.agents[index] = agent;
+      else state.agents.unshift(agent);
+      state.agents.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      renderAgents();
+    });
+    source.addEventListener('notify', (event) => {
+      const { notification } = JSON.parse(event.data);
+      if (!notification) return;
+      state.notifications.unshift(notification);
+      state.notifications = state.notifications.slice(0, 60);
+      renderNotifications();
+    });
+    source.addEventListener('pairing', (event) => {
+      state.pairing = JSON.parse(event.data).pairing;
+      renderPairing();
+    });
+    source.onopen = () => setConnected(true);
+    source.onerror = () => setConnected(false);
+  }
+
+  $('refreshPair').addEventListener('click', async () => {
+    try {
+      const result = await post('/api/pairing/refresh');
+      state.pairing = result.pairing;
+      if (result.addresses && state.server) state.server.addresses = result.addresses;
+      renderPairing();
+      renderAddresses();
+      toast('已生成新的配对码');
+    } catch (error) {
+      toast(`刷新失败：${error.message}`);
+    }
+  });
+  async function sendTest(kind) {
+    try {
+      await post('/api/test', { kind });
+      toast(kind === 'done' ? '已发送“已完成”测试提醒' : '已发送“需要确认”测试提醒');
+    } catch (error) {
+      toast(`发送失败：${error.message}`);
+    }
+  }
+  $('testWaiting').addEventListener('click', () => sendTest('waiting'));
+  $('testDone').addEventListener('click', () => sendTest('done'));
+
+  loadSnapshot();
+  connectEvents();
+  setInterval(loadSnapshot, 30_000);
+  setInterval(() => {
+    renderPairing();
+    if (state.agents.length) renderAgents();
+  }, 10_000);
+  setInterval(renderPairing, 1_000);
+})();
+</script>
+</body>
+</html>

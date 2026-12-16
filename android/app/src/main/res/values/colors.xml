@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="beacon_bg">#0B1220</color>
+    <color name="beacon_surface">#121B2E</color>
+    <color name="beacon_accent">#67E8F9</color>
+    <color name="icon_background">#0C1424</color>
+</resources>

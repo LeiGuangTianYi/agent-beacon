@@ -1,0 +1,6 @@
+# Agent Beacon host plugin. Registers the DSH event listener that forwards
+# completion, approval and user-question events to the local Agent Beacon
+# server. The server then pushes to paired phones on the same LAN.
+- insert:
+    - id: agent-beacon
+      name: dsh-agent-beacon

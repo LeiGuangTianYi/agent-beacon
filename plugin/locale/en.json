@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent Beacon LAN notifications",
+    "description": "Send DSH completion, error, approval and question events directly to your phone on the same LAN."
+  }
+}
