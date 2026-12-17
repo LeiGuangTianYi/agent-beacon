@@ -5,7 +5,6 @@ using System.IO;
 using System.Net;
 using System.Threading;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 namespace AgentBeaconTray
 {
@@ -37,24 +36,30 @@ namespace AgentBeaconTray
 
     internal static class AutoStart
     {
-        public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public const string RunName = "Agent Beacon";
-
-        public static string Command
-        {
-            get { return "\"" + Application.ExecutablePath + "\""; }
-        }
+        public const string TaskName = "AgentBeaconTray";
 
         public static bool IsEnabled()
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
+                ProcessStartInfo info = new ProcessStartInfo();
+                info.FileName = "schtasks.exe";
+                info.Arguments = "/Query /TN \"" + TaskName + "\"";
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                info.RedirectStandardOutput = true;
+                info.RedirectStandardError = true;
+                using (Process process = Process.Start(info))
                 {
-                    if (key == null) return false;
-                    string value = key.GetValue(RunName) as string;
-                    return value != null &&
-                        string.Equals(value.Trim(), Command, StringComparison.OrdinalIgnoreCase);
+                    if (process == null) return false;
+                    process.StandardOutput.ReadToEnd();
+                    process.StandardError.ReadToEnd();
+                    if (!process.WaitForExit(4000))
+                    {
+                        try { process.Kill(); } catch { }
+                        return false;
+                    }
+                    return process.ExitCode == 0;
                 }
             }
             catch
@@ -65,19 +70,38 @@ namespace AgentBeaconTray
 
         public static void Set(bool enabled)
         {
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
+            string script = Path.Combine(
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scripts"),
+                "install-autostart.ps1");
+            if (!File.Exists(script))
             {
-                if (key == null)
+                throw new FileNotFoundException("找不到自启动脚本：" + script);
+            }
+
+            ProcessStartInfo info = new ProcessStartInfo();
+            info.FileName = "powershell.exe";
+            info.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"" +
+                (enabled ? "" : " -Disable");
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.WindowStyle = ProcessWindowStyle.Hidden;
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            using (Process process = Process.Start(info))
+            {
+                if (process == null) throw new InvalidOperationException("无法启动自启动脚本。");
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(20000))
                 {
-                    throw new InvalidOperationException("无法打开当前用户的启动项注册表。");
+                    try { process.Kill(); } catch { }
+                    throw new InvalidOperationException("自启动脚本执行超时。");
                 }
-                if (enabled)
+                if (process.ExitCode != 0)
                 {
-                    key.SetValue(RunName, Command, RegistryValueKind.String);
-                }
-                else
-                {
-                    key.DeleteValue(RunName, false);
+                    string details = (error + " " + output).Trim();
+                    if (details.Length == 0) details = "退出码 " + process.ExitCode;
+                    throw new InvalidOperationException(details);
                 }
             }
         }

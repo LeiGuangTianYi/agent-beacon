@@ -12,6 +12,8 @@
 > 当前电脑与手机已完成配对；手机安装包见 [dist/AgentBeacon-0.1.0.apk](../dist/AgentBeacon-0.1.0.apk)，可移植整包见 [dist/agent-beacon-0.1.0.zip](../dist/agent-beacon-0.1.0.zip)。
 >
 > **2026-12-16 22:33 状态**：手机已切回 `HomeWiFi_5G`，重新连上电脑并恢复收通知。此前切到 `OtherWiFi_5G` 时手机无法访问电脑；若你在别的 Wi‑Fi 下看到“暂时连不上电脑”，先检查网络是否允许手机访问电脑（见[发现电脑与跨网段](#发现电脑与跨网段)）。另外，手机重启后若 App 没有自动启动，请在 ColorOS 中允许“自启动”。
+>
+> **2026-12-18 00:55 状态**：登录自启动已改为最高权限计划任务 `AgentBeaconTray`；托盘和服务都以 High 完整性运行，豆包窗口恢复可读。`install-autostart.cmd` 与 `start-beacon.cmd` / `stop-beacon.cmd` 都会请求管理员权限。
 
 ![本机控制台](screenshots/dashboard.png)
 
@@ -73,19 +75,19 @@
 
 ### 电脑端
 
-1. 本机已设置**当前用户登录后自动启动** [AgentBeaconTray.exe](../AgentBeaconTray.exe)（托盘程序）。它会驻留在任务栏右下角的通知区域，并在监控服务没运行时自动拉起服务；不需要先打开控制台。
-2. 也可以双击 [start-beacon.cmd](../start-beacon.cmd) 手动启动服务并打开控制台；不需要按顺序手动开两个程序。
+1. 本机已设置**当前用户登录后自动启动** [AgentBeaconTray.exe](../AgentBeaconTray.exe)（托盘程序），由最高权限计划任务 `AgentBeaconTray` 触发。它会驻留在任务栏右下角的通知区域，并在监控服务没运行时自动拉起服务；不需要先打开控制台。
+2. 也可以双击 [start-beacon.cmd](../start-beacon.cmd) 手动启动服务并打开控制台；它和停止脚本都会请求管理员权限，不需要按顺序手动开两个程序。
 3. 关闭控制台页面不会停止服务；日志在 `logs/`。
 4. 停止：在托盘图标上右键 → “退出（停止监控）”，或双击 [stop-beacon.cmd](../stop-beacon.cmd)。只会停止 Agent Beacon 自己的托盘和 Node 进程，不会误杀别的 Node 程序。
 5. 托盘图标双击打开控制台；右键还可以查看状态、打开日志文件夹、重启监控服务、切换开机自启动。
 
 ### 托盘和开机自启动（本机已设置）
 
-- 本机已把 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `Agent Beacon` 值设为 `"D:\Backup\Documents\deepseek-harness\default-workspace\agent-beacon\AgentBeaconTray.exe"`。这是当前用户的登录启动项，不需要管理员权限，也不会在 Windows 登录前作为系统服务运行。
+- 本机已注册计划任务 `AgentBeaconTray`（Task Scheduler 根目录）：当前用户 `PC\Administrator` 登录时以「最高权限」启动 `AgentBeaconTray.exe`，工作目录为项目根目录。这是当前用户的交互式登录任务，不是 Windows 服务，也不会在登录前运行。旧的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 启动项已删除，避免 Medium 权限托盘抢先占用单实例。
 - Windows 登录后会运行托盘程序。它是纯托盘程序（没有主窗口），图标是绿色圆底白色 B；Windows 11 默认可能把它收进右下角的 `^` 折叠菜单，可以拖到任务栏上，或展开后右键操作。
-- 已实测：停掉监控服务后，托盘在约 3 秒内自动重新拉起服务；手机锁屏状态下自动重连，并继续收到 LobsterAI 完工通知。**没有模拟完整的注销/重启登录过程**，登录自启依赖上述 Run 注册表项；建议下次重启电脑后确认托盘图标和状态。
-- 如果托盘菜单里的“开机自启动”因系统安全策略写不进去，或者要在新电脑/笔记本上设置，双击 [install-autostart.cmd](../install-autostart.cmd) 即可（该脚本通过 `HKCU` 写入启动项并启动托盘）；取消用 [uninstall-autostart.cmd](../uninstall-autostart.cmd)（只删除启动项，不停止当前运行中的托盘）。查看 `logs/tray.log` 可以诊断托盘启动和服务拉起。
-- 不是通过双击 `start-beacon.cmd` 才生效：开机登录后托盘会自己完成这一流程；`start-beacon.cmd` 主要用于首次手动启动或调试。
+- 已实测：任务运行级别为 Highest；托盘和其拉起的 Node 服务都为 High 完整性，豆包窗口恢复可读；停掉监控服务后，托盘在约 3 秒内自动重新拉起服务；手机锁屏状态下自动重连，并继续收到 LobsterAI 完工通知。**没有模拟完整的注销/重启登录过程**，登录自启依赖上述计划任务；建议下次重启电脑后确认托盘图标和状态。
+- 如果托盘菜单里的“开机自启动”或登录任务设置失败，或者要在新电脑/笔记本上设置，双击 [install-autostart.cmd](../install-autostart.cmd)（会请求管理员权限）：它会登记任务、把 `AgentBeaconTray.exe` 的完整性标签设为 High、删除旧 Run 项，并立即重启托盘和服务。取消用 [uninstall-autostart.cmd](../uninstall-autostart.cmd)（删除计划任务和旧 Run 项，不停止当前运行中的托盘）。查看 `logs/tray.log` 可以诊断托盘启动和服务拉起。
+- 不是通过双击 `start-beacon.cmd` 才生效：开机登录后任务会让托盘自己完成这一流程；`start-beacon.cmd` 主要用于首次手动启动或调试，也会请求管理员权限。
 
 控制台首页会显示 6 位配对码（10 分钟有效）和手机访问地址。页面上的“刷新配对码”“发送：需要确认测试”“发送：已完成测试”用于手动检查和重发。
 
@@ -145,7 +147,7 @@ Android 省电策略会冻结后台 App 并断开网络。本机已经在设置�
 这套程序不绑定这台电脑。把 [dist/agent-beacon-0.1.0.zip](../dist/agent-beacon-0.1.0.zip) 拷到笔记本解压即可（或直接拷整个 `agent-beacon` 文件夹；压缩包不含构建缓存和运行日志）。
 
 1. **安装 Node.js 22.5 或更新版本**（本机是 26.13.1；监控 SQLite 使用 Node 内置的 `node:sqlite`）。
-2. 解压/拷贝项目文件夹，先双击 [install-autostart.cmd](../install-autostart.cmd)：它会登记当前用户的登录自启动并立即启动托盘，由托盘拉起服务。如果只想临时运行一次，也可以双击 `start-beacon.cmd`。Windows 若询问防火墙，允许“专用网络”；否则手机无法连接 8787 端口。当前家用路由器下，电脑插网线、手机连 Wi-Fi 也能工作。
+2. 解压/拷贝项目文件夹，先双击 [install-autostart.cmd](../install-autostart.cmd)（会请求管理员权限）：它会登记当前用户的最高权限登录计划任务、把托盘设为 High 完整性并立即启动托盘，由托盘拉起服务。如果只想临时运行一次，也可以双击 `start-beacon.cmd`（同样会请求管理员权限）。Windows 若询问防火墙，允许“专用网络”；否则手机无法连接 8787 端口。当前家用路由器下，电脑插网线、手机连 Wi-Fi 也能工作。
 3. 在手机 App 点“更换电脑”，填写笔记本控制台显示的地址和配对码；如果手机和笔记本处于同一网段，可以直接点“发现电脑”。如果笔记本和手机连的是同一个 Wi‑Fi（例如 `HomeWiFi_5G`），它们应同在 `192.168.0.x`；如果笔记本有线接在主路由、手机仍在 Tenda 后面，则依旧跨网段，要手动填地址。电脑的 IP 可能因网络变化而不同，换网络后以那台电脑控制台显示的地址为准。
 4. 如果要笔记本上的 **DSH** 也上报事件：把本文件夹的 `plugin` 目录作为本地 DSH 插件安装并启用。可以让笔记本上的 DSH 助手执行：“把 `…\agent-beacon\plugin` 作为本地插件安装并启用”。当前这台电脑已装好，无需操作。安装后新开一个 DSH 会话验证。
 5. 如果还想监控笔记本上的 WorkBuddy / Lobster AI / 豆包，它们安装并登录后，监控会自动读取本机对应用户目录下的数据库或窗口。
@@ -164,12 +166,12 @@ agent-beacon/
 │  ├─ start-server.ps1   后台启动服务
 │  ├─ stop-server.ps1    只停止 Agent Beacon 服务
 │  ├─ stop-beacon.ps1    托盘+服务一起停止
-│  ├─ install-autostart.ps1  写入/删除当前用户登录启动项
+│  ├─ install-autostart.ps1  登记/删除最高权限计划任务并设置托盘完整性标签
 │  └─ doubao-state.ps1   只读读取豆包窗口状态
 ├─ tray/
 │  ├─ AgentBeaconTray.cs 托盘程序源码（WinForms，系统自带 .NET Framework）
 │  └─ agent-beacon*.ico  托盘图标
-├─ AgentBeaconTray.exe   托盘程序；登录自启动入口
+├─ AgentBeaconTray.exe   托盘程序；登录自启动入口（High 完整性）
 ├─ plugin/               DSH 插件 dsh-agent-beacon（本地安装目录）
 ├─ android/              Android 工程（Java，minSdk 26）
 ├─ test/                 监控、插件、云端推送、HTTP 端到端测试
@@ -177,9 +179,9 @@ agent-beacon/
 ├─ dist/AgentBeacon-0.1.0.apk  可直接安装的 APK
 ├─ docs/screenshots/     界面截图
 ├─ logs/                 运行日志（server.out.log / server.err.log / server.pid / tray.log）
-├─ start-beacon.cmd      手动启动服务并打开控制台，同时启动托盘
-├─ stop-beacon.cmd       停止托盘和服务
-├─ install-autostart.cmd 设置当前用户登录自启动并启动托盘
+├─ start-beacon.cmd      手动启动服务并打开控制台，同时启动托盘（会请求管理员权限）
+├─ stop-beacon.cmd       停止托盘和服务（会请求管理员权限）
+├─ install-autostart.cmd 登记最高权限登录计划任务并重启托盘
 └─ uninstall-autostart.cmd 取消登录自启动（不停止运行中的托盘）
 ```
 
@@ -292,19 +294,27 @@ D:\apkbuild\gradle\gradle-8.5\bin\gradle.bat assembleDebug --no-daemon
 配置 [云端推送（可选）](#云端推送可选手机不在家也能收到) 的 WxPusher SPT 即可，云端副本会在微信里到达；电脑仍然需要开机并运行 Agent Beacon。云端与手机 App 是两条独立通道，回到局域网后 App 可能再补发一次未回执的本地通知。
 
 **服务端起不来？**  
-看 `logs\server.err.log`。常见原因：Node 版本低于 22.5（没有 `node:sqlite`）、8787 端口被别的程序占用、或从别的目录启动了错误的脚本。直接双击 `start-beacon.cmd` 即可。
+看 `logs\server.err.log`。常见原因：Node 版本低于 22.5（没有 `node:sqlite`）、8787 端口被别的程序占用、或从别的目录启动了错误的脚本。直接双击 `start-beacon.cmd` 即可（会请求管理员权限）。
 
-**豆包一直显示“离线 / 当前窗口不可用”？**  
-先确认电脑上的豆包窗口确实开着。若 `logs\server.err.log` 同时出现 `[state] Cannot write ...state.json: EPERM`，通常不是豆包或监控脚本的问题，而是托盘程序继承了 **Low integrity（低完整性）** 标签（例如把程序放在带 Low 标签的 DSH 工作区目录里）。低完整性进程既不能写用户目录里的状态文件，也无法通过 UI Automation 读取普通权限的豆包窗口。在管理员 PowerShell 中执行一次：
+**豆包一直显示“离线 / 当前窗口不可用 / 读不到窗口内容”？**
+先确认电脑上的豆包窗口确实开着。若服务启动后 `logs\server.err.log` 还在持续追加 `[state] Cannot write ...state.json: EPERM`（旧日志里的历史行不算），或者豆包以管理员身份（High 完整性）运行而托盘是 Medium，通常是因为 `AgentBeaconTray.exe` 的完整性标签不对（DSH 工作区会继承 Low），或登录任务不是以最高权限运行。在管理员 PowerShell 中运行（或直接双击）[install-autostart.cmd](../install-autostart.cmd)，它会登记最高权限计划任务，并把 exe 的完整性标签设为 High。诊断时可执行：
 
 ```powershell
-icacls .\AgentBeaconTray.exe /setintegritylevel Medium
+icacls .\AgentBeaconTray.exe | Select-String 'Mandatory Label'
+(Get-ScheduledTask -TaskName AgentBeaconTray).Principal | Format-List RunLevel,LogonType,UserId
 ```
 
-然后重启托盘/服务（托盘菜单“重启监控服务”或双击 `start-beacon.cmd`）。**重新编译 exe 后需要再次设置。** 如果只是临时关掉豆包窗口后重新打开，当前版本会在探测恢复后自动从“离线”切回“在线”。
+正确时文件标签应为 `High Mandatory Level`，任务的 `RunLevel` 应为 `Highest`。**重新编译或用新 exe 覆盖后，请再运行一次 `install-autostart.cmd`**：新文件仍会从 DSH 工作区继承 Low，而安装脚本会重新把它设为 High；同时不要手工执行 `icacls ... /setintegritylevel Medium`，那会让托盘只能以 Medium 启动，无法读取管理员权限的豆包。若只是临时关掉豆包窗口后重新打开，当前版本会在探测恢复后自动从“离线”切回“在线”。
 
 **开机后没看到托盘图标？**  
-托盘程序是当前 Windows 用户登录后启动的，不是系统服务；先确认已经登录。展开任务栏右下角的 `^` 折叠菜单找绿色圆底白色 B 图标：双击打开控制台，右键查看“状态：运行中”。若没有，看 `logs\tray.log`，并确认 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 里存在 `Agent Beacon`，值指向本文件夹下的 `AgentBeaconTray.exe`。重新设置可双击 `install-autostart.cmd`；托盘菜单的“开机自启动”在安全策略拦截时会失败，此时也用这个脚本。
+托盘程序是当前 Windows 用户登录后由计划任务 `AgentBeaconTray` 启动的，不是系统服务；先确认已经登录。展开任务栏右下角的 `^` 折叠菜单找绿色圆底白色 B 图标：双击打开控制台，右键查看“状态：运行中”。若没有，看 `logs\tray.log`，并检查计划任务：
+
+```powershell
+Get-ScheduledTask -TaskName AgentBeaconTray | Format-List TaskName,State
+Get-ScheduledTaskInfo -TaskName AgentBeaconTray | Format-List LastRunTime,LastTaskResult
+```
+
+任务正在运行时 `LastTaskResult` 为 `0x41301`（267009）是正常的。重新设置可双击 `install-autostart.cmd`；安装脚本会同时清理旧 Run 项，避免两个入口互相抢占，托盘菜单的“开机自启动”在安全策略拦截时也会给出提示，此时同样用这个脚本。
 
 **DSH 没有状态？**  
 看控制台有没有 DSH 会话项；没有的话检查 DSH 的 `dsh-agent-beacon` 插件是否启用（当前电脑已启用）。若刚装/更新插件，重新打开一轮 DSH 会话。`%USERPROFILE%\.agent-beacon\plugin.log` 会记录插件上报错误。

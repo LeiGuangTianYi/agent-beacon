@@ -110,15 +110,15 @@ data: {"notification":{"id":42,"level":"done","agentId":"dsh:xxxx","title":"DSH 
 
 `tray/AgentBeaconTray.cs` 是纯 WinForms 程序（系统自带 .NET Framework，无需运行时安装）：没有主窗口，只有通知区域图标；双击打开控制台，右键查看状态、打开日志目录、重启服务、切换开机自启动。
 
-自启动写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`（当前用户，无需管理员）。托盘每 3 秒左右检查一次服务进程，缺失就按 `scripts/start-server.ps1` 拉起；停止时只杀自己记录的 pid，不会误伤别的 Node 程序。
+自启动由 `scripts/install-autostart.ps1` 注册 Windows 计划任务 `AgentBeaconTray`（当前用户，登录时触发，`RunLevel=Highest`，交互式令牌）；同时删除旧的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 项，避免 Medium 权限托盘抢先占用单实例。托盘每 3 秒左右检查一次服务进程，缺失就按 `scripts/start-server.ps1` 拉起；停止时只杀自己记录的 pid，不会误伤别的 Node 程序。安装脚本还会把 `AgentBeaconTray.exe` 的完整性标签设为 High；手工双击启动/停止脚本和安装脚本一样会请求管理员权限。
 
-**完整性级别坑**：托盘若从带 Low 完整性标签的目录运行，会既写不了 `state.json` 又读不到豆包窗口。修法 `icacls .\AgentBeaconTray.exe /setintegritylevel Medium`，重新编译后需重设。
+**完整性级别坑**：DSH 工作区目录带 Low 标签，exe 若保留继承的 Low 或旧方案设置的 Medium 标签，即使计划任务设为「最高权限」也会以低/中完整性启动：Low 写不了 `state.json`，Medium 读不到管理员权限的豆包窗口。安装脚本用 `icacls ... /setintegritylevel High` 修正；重新编译或替换 exe 后需重新运行 `install-autostart.cmd`。
 
 ## 11. 失败模式一览
 
 | 现象 | 根因 | 处置 |
 | --- | --- | --- |
-| 豆包一直「离线」+ `state.json: EPERM` | 托盘继承了 Low 完整性标签 | `icacls ... /setintegritylevel Medium` 后重启托盘 |
+| 豆包显示「读不到窗口内容」/ 一直「离线」，或 `state.json: EPERM` | 托盘为 Low/Medium 完整性（DSH 工作区继承 Low，或 exe 被设成 Medium），或登录任务未以最高权限运行 | 运行 `install-autostart.cmd`（登记 Highest 计划任务并把 exe 设为 High）；不要设 Medium |
 | 手机锁屏后收不到、服务端重启不重连 | 厂商冻结后台应用 | 耗电管理设「完全允许后台行为」，允许自启动 |
 | 手机重启后 App 没自动跑 | 缺自启动权限 | 系统设置里允许自启动，重启后检查一次 |
 | 「发现电脑」找不到 | 跨网段 / 组播被丢 | 手动填地址；或把路由器改 AP 模式让两端同网段 |
