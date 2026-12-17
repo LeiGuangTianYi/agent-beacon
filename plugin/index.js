@@ -18,7 +18,7 @@ const TOKEN_FILE = process.env.AGENT_BEACON_TOKEN_FILE
   || path.join(os.homedir(), '.agent-beacon', 'ingest-token.txt');
 const LOG_FILE = process.env.AGENT_BEACON_PLUGIN_LOG
   || path.join(os.homedir(), '.agent-beacon', 'plugin.log');
-const PLUGIN_VERSION = '0.1.0';
+const PLUGIN_VERSION = '0.1.1';
 
 function pluginLog(message) {
   try {
@@ -111,8 +111,60 @@ async function drain() {
   }
 }
 
-/** @type {Map<string, {waiting?: string}>} */
+/** @type {Map<string, {waiting?: string, title?: string, firstUserText?: string, factsLoaded?: boolean}>} */
 const sessionStates = new Map();
+
+const TASK_MAX_CHARS = 36;
+
+function cleanTaskText(value) {
+  return String(value || '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function shortTask(value, max = TASK_MAX_CHARS) {
+  const chars = Array.from(cleanTaskText(value));
+  if (chars.length <= max) return chars.join('');
+  return `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+}
+
+function userMessageText(data) {
+  if (data?.source?.kind !== 'user') return '';
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  return blocks
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .join(' ');
+}
+
+function readSessionFacts(session) {
+  const facts = {};
+  try {
+    const events = session?.snapshotEvents?.();
+    if (!Array.isArray(events)) return facts;
+    for (const event of events) {
+      if (event?.type === 'session/title') {
+        const title = shortTask(event.data?.title);
+        if (title) facts.title = title;
+      } else if (event?.type === 'user/message' && event.data?.source?.kind === 'user') {
+        const text = shortTask(userMessageText(event.data));
+        if (text && !facts.firstUserText) facts.firstUserText = text;
+      }
+    }
+  } catch { /* live title/message events still populate the task */ }
+  return facts;
+}
+
+function sessionTask(session, state) {
+  if (!state.factsLoaded && typeof session?.snapshotEvents === 'function') {
+    state.factsLoaded = true;
+    const facts = readSessionFacts(session);
+    if (!state.title && facts.title) state.title = facts.title;
+    if (!state.firstUserText && facts.firstUserText) state.firstUserText = facts.firstUserText;
+  }
+  return state.title || state.firstUserText || '';
+}
 
 function sessionState(session) {
   const id = String(session.id);
@@ -132,22 +184,24 @@ function isSubagent(session) {
   return session?.header?.origin === 'subagent';
 }
 
-function sessionLabel(session) {
-  const id = String(session.id || 'unknown');
-  const cwd = session?.header?.cwd || '';
-  const workspace = cwd ? path.basename(cwd) : '会话';
-  return `DSH · ${workspace} · ${id.slice(0, 6)}`;
+function sessionLabel(session, task) {
+  const id = String(session?.id || 'unknown');
+  return task ? `DSH · ${task} · ${id.slice(0, 6)}` : `DSH · 会话 ${id.slice(0, 6)}`;
 }
 
 function send(session, kind, title, detail, dedupeKey) {
+  const state = sessionState(session);
+  const task = sessionTask(session, state);
+  let body = String(detail || '');
+  if (task && kind !== 'working' && body) body = `任务「${task}」：${body}`;
   enqueue({
     source: 'dsh',
     id: `dsh:${session.id}`,
-    name: sessionLabel(session),
+    name: sessionLabel(session, task),
     status: kind,
     kind,
     title: title || '',
-    detail: String(detail || '').slice(0, 600),
+    detail: body.slice(0, 600),
     dedupeKey: dedupeKey || undefined,
   });
 }
@@ -170,6 +224,19 @@ function handleSessionEvent(session, event) {
   const type = event.type;
   const data = event.data || {};
   const state = sessionState(session);
+
+  if (type === 'session/title') {
+    const task = shortTask(data.title);
+    if (task) state.title = task;
+    return;
+  }
+
+  if (type === 'user/message') {
+    if (data?.source?.kind === 'user') {
+      const text = shortTask(userMessageText(data));
+      if (text && !state.firstUserText) state.firstUserText = text;
+    }
+  }
 
   if (type === 'turn/start') {
     state.waiting = undefined;
@@ -196,7 +263,7 @@ function handleSessionEvent(session, event) {
     const kind = reason.kind || 'completed';
     if (kind === 'completed') {
       state.waiting = undefined;
-      send(session, 'done', 'DSH 本轮已完成', '当前任务已经结束，可以查看结果了。', `turn-end:${randomUUID()}`);
+      send(session, 'done', 'DSH 本轮已完成', '已完工，可以查看结果了。', `turn-end:${randomUUID()}`);
     } else if (kind === 'max-tokens') {
       state.waiting = undefined;
       send(session, 'done', 'DSH 本轮已结束', `上下文达到上限：${errorText(reason.error)}`, `turn-end:${randomUUID()}`);
@@ -209,7 +276,7 @@ function handleSessionEvent(session, event) {
         send(session, 'waiting', 'DSH 正在等待你处理', '请处理确认或回答问题后继续。', `blocked:${randomUUID()}`);
       } else {
         state.waiting = 'blocked';
-        send(session, 'waiting', 'DSH 已暂停，等待你确认', '当前任务停在需要你决定的地方。', `blocked:${randomUUID()}`);
+        send(session, 'waiting', 'DSH 已暂停，等待你确认', '已暂停，等你决定是否继续。', `blocked:${randomUUID()}`);
       }
     } else {
       state.waiting = undefined;

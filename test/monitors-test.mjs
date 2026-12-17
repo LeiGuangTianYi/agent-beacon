@@ -105,6 +105,43 @@ try {
     doubao.state === 'idle'
       && doubaoEvents.some(e => e.id === 'doubao:chat' && e.status === 'idle'
         && e.detail === '豆包已恢复运行。'));
+
+  // A window closed to the notification area is not an offline agent.
+  const probe = { result: { ok: false, error: 'window_not_found' } };
+  doubao.runScript = async () => probe.result;
+  const beforeHidden = doubaoEvents.length;
+  for (let i = 0; i < 6; i++) await doubao.poll();
+  const hiddenAdded = doubaoEvents.slice(beforeHidden);
+  check('Doubao hidden window degrades to idle, never offline',
+    doubao.state === 'unobservable'
+      && !hiddenAdded.some(e => e.status === 'offline')
+      && hiddenAdded.some(e => e.status === 'idle'
+        && e.detail === '豆包在后台运行，窗口当前不可见。'));
+
+  doubao.applyResult({ visible: false, title: '', buttons: [] });
+  check('Doubao keeps hidden probe results off the offline path',
+    doubao.state === 'unobservable');
+
+  // Doubao runs elevated, so a Medium-integrity service only gets the window
+  // root back. That must read as "cannot observe", never as "idle".
+  const beforeRefused = doubaoEvents.length;
+  doubao.state = 'idle';
+  doubao.applyResult({ visible: true, readable: false, title: '项目 - 豆包', generating: false, buttons: [] });
+  const refusedAdded = doubaoEvents.slice(beforeRefused);
+  check('Doubao refused accessibility tree is not mistaken for idle',
+    doubao.state === 'unobservable'
+      && refusedAdded.some(e => e.detail === '豆包在运行，但当前权限读不到窗口内容。')
+      && !refusedAdded.some(e => e.status === 'done' || e.status === 'offline'));
+
+  probe.result = { ok: false, error: 'process_not_found' };
+  const beforeGone = doubaoEvents.length;
+  for (let i = 0; i < 3; i++) await doubao.poll();
+  const goneAdded = doubaoEvents.slice(beforeGone);
+  check('Doubao reports offline only when the process is gone',
+    doubao.state === 'offline'
+      && goneAdded.some(e => e.id === 'doubao:chat' && e.status === 'offline'
+        && e.detail === '豆包未在运行。'));
+  doubao.stop();
 } finally {
   monitor.stop();
   try { workbuddy.close(); } catch {}

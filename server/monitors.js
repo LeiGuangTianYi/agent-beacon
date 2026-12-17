@@ -27,6 +27,15 @@ const LOBSTER_DB = process.env.AGENT_BEACON_LOBSTER_DB
 
 const ACTIVE_STALE_MS = 30 * 60 * 1000;
 const POLL_MS = 1200;
+// Each Doubao probe spawns PowerShell and walks the whole accessibility tree
+// (~0.5-1 s). Polling every 1.2 s kept one core half busy and made slow probes
+// look like failures, so only the UI probe is paced gentler.
+const DOUBAO_POLL_MS = 2000;
+// A missing process is the only honest offline signal. A hidden window, an
+// unreadable tree or a timed-out probe only means "cannot observe right now".
+const DOUBAO_OFFLINE_AFTER = 3;
+const DOUBAO_UNOBSERVABLE_AFTER = 6;
+const DOUBAO_PROBE_TIMEOUT_MS = 15000;
 
 function shortTitle(value, max = 48) {
   const text = String(value || '').replace(/\s+/g, ' ').trim() || '未命名任务';
@@ -247,7 +256,7 @@ export class DoubaoMonitor {
     return new Promise(resolve => {
       const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', DOUBAO_STATE_SCRIPT];
       execFile('powershell.exe', args, {
-        timeout: 8000,
+        timeout: DOUBAO_PROBE_TIMEOUT_MS,
         windowsHide: true,
         maxBuffer: 1024 * 1024,
       }, (error, stdout, stderr) => {
@@ -281,13 +290,18 @@ export class DoubaoMonitor {
           this.log(`[doubao] UI 探测失败 (${this.failures}): ${message}`);
           this.lastError = message;
         }
-        if (this.failures >= 3 && this.state !== 'offline') {
-          this.setOffline();
+        if (message === 'process_not_found') {
+          // Doubao itself is gone: that really is offline.
+          if (this.failures >= DOUBAO_OFFLINE_AFTER) this.setOffline();
+        } else if (this.failures >= DOUBAO_UNOBSERVABLE_AFTER) {
+          // Window hidden, tree unreadable or probe timed out. The process is
+          // still alive, so report "running in background" instead of offline.
+          this.setUnobservable(message === 'window_not_found' ? 'window_hidden' : message);
         }
       }
     } finally {
       this.running = false;
-      this.schedule(POLL_MS);
+      this.schedule(DOUBAO_POLL_MS);
     }
   }
 
@@ -295,17 +309,48 @@ export class DoubaoMonitor {
     if (this.state === 'offline') return;
     this.state = 'offline';
     this.idleStreak = 0;
+    this.log?.('[doubao] 豆包进程已退出，标记离线');
     this.ingest({
       source: 'doubao',
       id: 'doubao:chat',
       name: '豆包',
       status: 'offline',
       kind: 'info',
-      detail: '豆包窗口当前不可用。',
+      detail: '豆包未在运行。',
+    });
+  }
+
+  setUnobservable(reason) {
+    if (this.state === 'unobservable') return;
+    this.state = 'unobservable';
+    this.idleStreak = 0;
+    this.waitingSig = '';
+    this.log?.(`[doubao] 窗口暂不可观测（${reason}），进程仍在运行`);
+    this.ingest({
+      source: 'doubao',
+      id: 'doubao:chat',
+      name: '豆包',
+      status: 'idle',
+      kind: 'info',
+      detail: reason === 'window_hidden'
+        ? '豆包在后台运行，窗口当前不可见。'
+        : '豆包在运行，但当前权限读不到窗口内容。',
     });
   }
 
   applyResult(result) {
+    // Two ways Doubao can be alive but unreadable:
+    //  - window closed to the notification area (no visible window at all)
+    //  - window visible, but its accessibility tree is refused because Doubao
+    //    runs at a higher integrity level than this service; a Chromium window
+    //    then yields just the root element.
+    // Reading nothing there would look like "idle", so report "not observable"
+    // instead of guessing.
+    if (result.visible === false || result.readable === false) {
+      const reason = result.visible === false ? 'window_hidden' : 'tree_refused';
+      this.setUnobservable(reason);
+      return;
+    }
     const rawTitle = String(result.title || '').replace(/\s+/g, ' ').trim();
     const title = (rawTitle.replace(/\s*[-—–]\s*豆包\s*$/, '') || rawTitle || '豆包').slice(0, 60);
     const generating = Boolean(result.generating);
@@ -400,10 +445,9 @@ export class DoubaoMonitor {
         status: 'idle',
         detail: '豆包正在运行。',
       });
-    } else if (this.state === 'offline') {
-      // The window was unavailable for a few polls (for example while the
-      // app or this server was restarting). The probe is succeeding again:
-      // leave the offline state instead of staying stuck there forever.
+    } else if (this.state === 'offline' || this.state === 'unobservable') {
+      // Either the app came back or its window is visible again. Leave the
+      // degraded state instead of staying stuck there forever.
       this.state = 'idle';
       this.log?.('[doubao] UI 探测已恢复');
       this.ingest({
