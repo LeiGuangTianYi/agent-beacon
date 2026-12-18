@@ -42,7 +42,7 @@ android/             手机端：前台服务 + SSE 客户端 + 通知通道
 
 ## 4. 采集层
 
-**豆包（UI Automation）**：`scripts/doubao-state.ps1` 用 Windows 无障碍 API 读窗口与按钮，Node 侧只解析它的输出，不注入任何输入。判定「等待确认」要求窗口里同时出现允许类与拒绝类按钮——单选一个按钮容易把普通按钮误判成确认框。豆包窗口不存在时状态回落为 `offline`，恢复后自动切回。
+**豆包（UI Automation）**：`scripts/doubao-state.ps1` 用 Windows 无障碍 API 读窗口与按钮，Node 侧只解析它的输出，不注入任何输入。判定「等待确认」要求窗口里同时出现允许类与拒绝类按钮——单选一个按钮容易把普通按钮误判成确认框。进程退出时状态回落为 `offline`；进程还在但窗口最小化/隐藏或读不到树时是 `unobservable`，恢复后自动切回。若在 `working` 时变成 `unobservable`，`DoubaoMonitor` 会把隐藏前那一轮的标题和起始时间保存在 `hiddenGeneration`，窗口恢复并稳定空闲两拍后补发一次 `done`（隐藏期间会话改名也按旧标题补发，正文注明当前标题）；若恢复时仍在生成则沿用原起始时间继续跟踪，不会重复通知。
 
 **WorkBuddy / Lobster AI（SQLite）**：用 `node:sqlite` 的 `DatabaseSync` 以 `readOnly: true` 打开各自的会话库，按会话状态字段做映射。轮询 1.2 秒；会话超过 30 分钟无更新就不再算「进行中」，避免应用崩溃留下永久「跑着」的假状态。库路径可用 `AGENT_BEACON_WORKBUDDY_DB` / `AGENT_BEACON_LOBSTER_DB` 覆盖。
 
@@ -57,7 +57,7 @@ android/             手机端：前台服务 + SSE 客户端 + 通知通道
 | 接口 | 鉴权 | 说明 |
 | --- | --- | --- |
 | `GET /` | 仅 `127.0.0.1` | 控制台页面 |
-| `GET /api/health` | 无（不含敏感信息） | 健康检查，含 `cloudPush.configured`，不返回 SPT |
+| `GET /api/health` | 无（不含敏感信息） | 健康检查，含 `cloudPush.configured`、`connectedPhones`、`lastPhoneSeenAt`，不返回 SPT/令牌 |
 | `GET /api/snapshot` | 手机需设备令牌 | 状态快照；只有控制台角色会带上 `pairing` |
 | `GET /api/events` | 手机需设备令牌 | SSE：`snapshot` / `agent` / `notify` / `plugin` 四类事件 |
 | `POST /api/pair` | 配对码 | 换取设备令牌，成功后返回令牌明文一次 |

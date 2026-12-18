@@ -235,6 +235,10 @@ export class DoubaoMonitor {
     this.generationTitle = '';
     this.waitingSig = '';
     this.lastError = '';
+    // Generation that was in flight when the window became unobservable
+    // (minimized to tray, UIA timeout). Kept so the completion is reported
+    // once the window is readable again.
+    this.hiddenGeneration = null;
   }
 
   start() {
@@ -309,6 +313,7 @@ export class DoubaoMonitor {
     if (this.state === 'offline') return;
     this.state = 'offline';
     this.idleStreak = 0;
+    this.hiddenGeneration = null;
     this.log?.('[doubao] 豆包进程已退出，标记离线');
     this.ingest({
       source: 'doubao',
@@ -322,6 +327,15 @@ export class DoubaoMonitor {
 
   setUnobservable(reason) {
     if (this.state === 'unobservable') return;
+    if (this.state === 'working') {
+      // Hiding/minimizing Doubao removes its accessibility tree. The app
+      // keeps generating, so remember the in-flight generation instead of
+      // treating the later idle view as a fresh, silent "resumed".
+      this.hiddenGeneration = {
+        title: this.generationTitle,
+        start: this.generationStart,
+      };
+    }
     this.state = 'unobservable';
     this.idleStreak = 0;
     this.waitingSig = '';
@@ -358,6 +372,7 @@ export class DoubaoMonitor {
 
     if (approval.length > 0) {
       this.idleStreak = 0;
+      this.hiddenGeneration = null;
       const sig = `${title}|${approval.join(' / ')}`;
       this.state = 'waiting';
       if (sig !== this.waitingSig) {
@@ -382,11 +397,16 @@ export class DoubaoMonitor {
     if (generating) {
       this.idleStreak = 0;
       if (this.state !== 'working' && this.state !== 'waiting') {
-        this.generationStart = Date.now();
+        const resumed = this.hiddenGeneration && this.hiddenGeneration.title === title
+          ? this.hiddenGeneration
+          : null;
+        this.generationStart = resumed ? resumed.start : Date.now();
         this.generationTitle = title;
+        this.hiddenGeneration = null;
         this.state = 'working';
         this.publishWorking(title);
       } else {
+        this.hiddenGeneration = null;
         if (this.generationTitle && title !== this.generationTitle) {
           // The user switched conversations while Doubao was generating.
           // Do not report the previous conversation as finished.
@@ -405,6 +425,46 @@ export class DoubaoMonitor {
     // Idle. Debounce a little: Chromium's accessibility tree can briefly
     // omit the stop control while a view is being repainted.
     this.idleStreak += 1;
+    if (this.state === 'unobservable' && this.hiddenGeneration) {
+      if (this.idleStreak < 2) return;
+      const pending = this.hiddenGeneration;
+      const elapsed = Date.now() - pending.start;
+      const sameConversation = title === pending.title;
+      const pendingTitle = pending.title || title;
+      this.state = 'idle';
+      this.hiddenGeneration = null;
+      this.generationStart = 0;
+      this.generationTitle = '';
+      this.waitingSig = '';
+      if (elapsed >= 1500) {
+        // Even if Doubao renamed the chat while the window was hidden, the
+        // generation we last saw still finished. Report it under its old
+        // title rather than dropping the completion.
+        this.ingest({
+          source: 'doubao',
+          id: 'doubao:chat',
+          name: `豆包 · ${pendingTitle}`,
+          status: 'done',
+          kind: 'done',
+          title: '豆包已完成',
+          detail: sameConversation
+            ? `对话「${pendingTitle}」已生成完毕（生成时窗口被隐藏）。`
+            : `对话「${pendingTitle}」已生成完毕（生成时窗口被隐藏，当前窗口显示「${title}」）。`,
+          dedupeKey: `done:${pendingTitle}:${pending.start}`,
+        });
+      } else {
+        this.ingest({
+          source: 'doubao',
+          id: 'doubao:chat',
+          name: `豆包 · ${title}`,
+          status: 'idle',
+          kind: 'info',
+          detail: '豆包已恢复运行。',
+        });
+      }
+      this.firstResult = false;
+      return;
+    }
     if (this.state === 'working') {
       if (this.idleStreak < 2) return;
       const elapsed = Date.now() - this.generationStart;
@@ -432,7 +492,7 @@ export class DoubaoMonitor {
         source: 'doubao',
         id: 'doubao:chat',
         name: `豆包 · ${title}`,
-        status: 'online',
+        status: 'idle',
         kind: 'info',
         detail: `对话「${title}」的确认提示已关闭。`,
       });
@@ -458,6 +518,7 @@ export class DoubaoMonitor {
         detail: '豆包已恢复运行。',
       });
     }
+    if (this.state !== 'unobservable') this.hiddenGeneration = null;
     this.firstResult = false;
   }
 

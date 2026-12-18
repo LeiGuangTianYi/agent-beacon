@@ -294,10 +294,18 @@ function broadcast(event, data, id) {
     try {
       writeSse(client, event, data, id);
     } catch {
-      clients.delete(client);
+      removeClient(client);
       try { client.res.end(); } catch { /* already closed */ }
     }
   }
+}
+
+function connectedPhoneCount() {
+  return new Set(
+    [...clients]
+      .filter(client => client.role === 'device' && client.deviceId)
+      .map(client => client.deviceId),
+  ).size;
 }
 
 function snapshotFor(role) {
@@ -319,7 +327,15 @@ function snapshotFor(role) {
 }
 
 function removeClient(client) {
-  clients.delete(client);
+  if (!clients.delete(client)) return;
+  if (client.role === 'device' && client.deviceId) {
+    const stillConnected = [...clients].some(
+      item => item.role === 'device' && item.deviceId === client.deviceId,
+    );
+    if (!stillConnected) {
+      console.log(`[sse] 手机已断开连接：${client.deviceName || client.deviceId}（${client.deviceId}）`);
+    }
+  }
 }
 
 function keepAlive() {
@@ -413,6 +429,9 @@ function ingest(payload) {
   saveState();
   broadcast('agent', { agent });
   if (notification) {
+    if (connectedPhoneCount() === 0) {
+      console.log(`[notify] 通知 #${notification.id} 已生成，但当前没有手机连接；手机重新连接后会补发。`);
+    }
     broadcast('notify', { notification }, notification.id);
     // Best effort; LAN/SSE delivery above is never blocked by the cloud push.
     cloudPush.notify(notification).catch(error => {
@@ -483,6 +502,8 @@ async function handleRequest(req, res) {
       version: VERSION,
       port: PORT,
       cloudPush: cloudPush.status(),
+      connectedPhones: connectedPhoneCount(),
+      lastPhoneSeenAt: state.devices.reduce((latest, device) => Math.max(latest, device.lastSeenAt || 0), 0),
     });
   }
 
@@ -504,13 +525,14 @@ async function handleRequest(req, res) {
       'X-Content-Type-Options': 'nosniff',
     });
     res.write('retry: 3000\n\n');
-    const client = { res, role, deviceId: device?.id };
+    const client = { res, role, deviceId: device?.id, deviceName: device?.name };
     clients.add(client);
     req.on('close', () => removeClient(client));
     res.on('error', () => removeClient(client));
 
     writeSse(client, 'snapshot', snapshotFor(role));
     if (device) {
+      console.log(`[sse] 手机已连接：${device.name}（${device.id}）`);
       device.lastSeenAt = Date.now();
       const pending = state.notifications.filter(item => item.id > (device.lastAckId || 0));
       for (const notification of pending) {
@@ -527,9 +549,13 @@ async function handleRequest(req, res) {
     const body = await readJsonBody(req);
     const id = Number(body.id);
     if (!Number.isFinite(id) || id < 0) return jsonResponse(res, 400, { error: 'invalid id' });
-    device.lastAckId = Math.max(Number(device.lastAckId) || 0, id);
+    const previousAckId = Number(device.lastAckId) || 0;
+    device.lastAckId = Math.max(previousAckId, id);
     device.lastSeenAt = Date.now();
     saveState();
+    if (device.lastAckId > previousAckId) {
+      console.log(`[ack] ${device.name} 已确认通知 #${device.lastAckId}`);
+    }
     return jsonResponse(res, 200, { ok: true, lastAckId: device.lastAckId });
   }
 

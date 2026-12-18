@@ -141,6 +141,61 @@ try {
     doubao.state === 'offline'
       && goneAdded.some(e => e.id === 'doubao:chat' && e.status === 'offline'
         && e.detail === '豆包未在运行。'));
+
+  // Regression: minimizing Doubao while it generates used to discard the
+  // in-flight generation. Coming back to an idle window then only reported
+  // "豆包已恢复运行" and the completion notice was lost.
+  const hiddenEvents = [];
+  const hidden = new DoubaoMonitor({
+    ingest(event) { hiddenEvents.push(event); },
+    log() {},
+  });
+  hidden.applyResult({ title: '长回答 - 豆包', generating: false, buttons: [] });
+  hidden.applyResult({ title: '长回答 - 豆包', generating: true, buttons: [] });
+  await sleep(1600);
+  hidden.applyResult({ visible: false, title: '', buttons: [] });
+  check('Doubao remembers a generation hidden in the tray',
+    hidden.state === 'unobservable' && hidden.hiddenGeneration?.title === '长回答');
+  const beforeHiddenIdle = hiddenEvents.length;
+  hidden.applyResult({ title: '长回答 - 豆包', generating: false, buttons: [] });
+  check('Doubao debounces the idle view after a hidden generation',
+    hiddenEvents.length === beforeHiddenIdle && hidden.state === 'unobservable');
+  hidden.applyResult({ title: '长回答 - 豆包', generating: false, buttons: [] });
+  const hiddenDone = hiddenEvents.filter(e => e.kind === 'done' && e.name.includes('长回答'));
+  check('Doubao sends the completion that happened while hidden',
+    hiddenDone.length === 1
+      && hiddenDone[0].status === 'done'
+      && hiddenDone[0].detail.includes('生成时窗口被隐藏'));
+  hidden.applyResult({ title: '长回答 - 豆包', generating: false, buttons: [] });
+  hidden.applyResult({ title: '长回答 - 豆包', generating: false, buttons: [] });
+  check('Doubao does not repeat a hidden completion after returning to idle',
+    hiddenEvents.filter(e => e.kind === 'done' && e.name.includes('长回答')).length === 1);
+
+  // Still generating when the window comes back: resume the same generation.
+  hidden.applyResult({ title: '继续写 - 豆包', generating: false, buttons: [] });
+  hidden.applyResult({ title: '继续写 - 豆包', generating: true, buttons: [] });
+  await sleep(1600);
+  hidden.applyResult({ visible: false, title: '', buttons: [] });
+  hidden.applyResult({ title: '继续写 - 豆包', generating: true, buttons: [] });
+  check('Doubao resumes an in-flight hidden generation when the window returns',
+    hidden.state === 'working' && hidden.generationTitle === '继续写');
+  hidden.applyResult({ title: '继续写 - 豆包', generating: false, buttons: [] });
+  hidden.applyResult({ title: '继续写 - 豆包', generating: false, buttons: [] });
+  check('Doubao still notifies once the resumed generation finishes',
+    hiddenEvents.filter(e => e.kind === 'done' && e.name.includes('继续写')).length === 1);
+
+  // Doubao may rename the conversation while the window is hidden. The
+  // completion must still be reported under the title we last observed.
+  hidden.applyResult({ title: '改名前的标题 - 豆包', generating: false, buttons: [] });
+  hidden.applyResult({ title: '改名前的标题 - 豆包', generating: true, buttons: [] });
+  await sleep(1600);
+  hidden.applyResult({ visible: false, title: '', buttons: [] });
+  hidden.applyResult({ title: '自动改名后的标题 - 豆包', generating: false, buttons: [] });
+  hidden.applyResult({ title: '自动改名后的标题 - 豆包', generating: false, buttons: [] });
+  const renamedDone = hiddenEvents.filter(e => e.kind === 'done' && e.name.includes('改名前的标题'));
+  check('Doubao reports a hidden completion even when the chat was retitled',
+    renamedDone.length === 1 && renamedDone[0].detail.includes('当前窗口显示'));
+  hidden.stop();
   doubao.stop();
 } finally {
   monitor.stop();
